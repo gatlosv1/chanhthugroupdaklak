@@ -19,6 +19,18 @@ export async function ensureUserDocument() {
   const existing = await getUserProfile(authUser.uid);
   const resolvedRole = normalizeUserRole(existing?.role);
   const defaultPagePermissions = DEFAULT_PAGE_ACCESS[resolvedRole] || DEFAULT_PAGE_ACCESS.staff;
+  const defaultFeaturePermissions = resolvedRole === 'dev'
+    ? ['view', 'add', 'edit', 'delete', 'export', 'import', 'manageUsers', 'manageSettings', 'viewAllHistory', 'maintenance']
+    : resolvedRole === 'admin'
+      ? ['view', 'add', 'edit', 'delete', 'export', 'import', 'manageUsers', 'manageSettings', 'viewAllHistory']
+      : ['view', 'add'];
+  // Quyền đã được phân riêng cho từng tài khoản thì giữ nguyên, chỉ dùng mặc định khi còn thiếu
+  const savedPagePermissions = Array.isArray(existing?.pagePermissions) && existing.pagePermissions.length
+    ? existing.pagePermissions
+    : defaultPagePermissions;
+  const savedFeaturePermissions = Array.isArray(existing?.permissions) && existing.permissions.length
+    ? existing.permissions
+    : defaultFeaturePermissions;
 
   const baseProfile = {
     name: existing?.name || authUser.displayName || 'Nhân viên',
@@ -26,12 +38,8 @@ export async function ensureUserDocument() {
     role: resolvedRole,
     department: resolvedRole === 'dev' ? 'Developer' : resolvedRole === 'admin' ? 'Quản trị' : (existing?.department || 'Chưa phân phòng'),
     departmentId: existing?.departmentId || '',
-    pagePermissions: defaultPagePermissions,
-    permissions: resolvedRole === 'dev'
-      ? ['view', 'add', 'edit', 'delete', 'export', 'import', 'manageUsers', 'manageSettings', 'viewAllHistory', 'maintenance']
-      : resolvedRole === 'admin'
-        ? ['view', 'add', 'edit', 'delete', 'export', 'import', 'manageUsers', 'manageSettings', 'viewAllHistory']
-        : ['view', 'add'],
+    pagePermissions: savedPagePermissions,
+    permissions: savedFeaturePermissions,
     teamId: existing?.teamId || '',
     avatar: existing?.avatar || '',
     createdAt: existing?.createdAt || new Date().toISOString(),
@@ -43,7 +51,9 @@ export async function ensureUserDocument() {
     await createOrUpdateUserProfile(authUser.uid, baseProfile);
   } else {
     // Kiểm tra vai trò hoặc quyền có bị lệch không
-    const hasMismatch = existing.role !== resolvedRole || JSON.stringify(existing.pagePermissions || []) !== JSON.stringify(defaultPagePermissions);
+    const hasMismatch = existing.role !== resolvedRole
+      || !Array.isArray(existing.pagePermissions) || !existing.pagePermissions.length
+      || !Array.isArray(existing.permissions) || !existing.permissions.length;
     if (!existing.role || hasMismatch) {
       // Lệch thì cập nhật lại cho đúng
       await updateUserProfile(authUser.uid, baseProfile);

@@ -4,38 +4,199 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Quản lý danh mục</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-      tailwind.config = {
-        theme: {
-          extend: {
-            colors: {
-              brand: {
-                50: '#f8fafc',
-                100: '#eef2ff',
-                500: '#3b82f6',
-                600: '#2563eb',
-                700: '#1d4ed8'
-              }
-            },
-            boxShadow: {
-              soft: '0 10px 30px rgba(15, 23, 42, 0.10)'
-            }
-          }
-        }
-      };
-    </script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" />
     <link rel="stylesheet" href="./css/style.css" />
     <link rel="stylesheet" href="./css/dashboard.css" />
+    <style>
+      .settings-page {
+        min-height: 100vh;
+        background: #f4f6fb;
+        color: #0f172a;
+      }
+      .settings-layout {
+        display: flex;
+        min-height: 100vh;
+      }
+      .settings-page .settings-sidebar {
+        position: sticky;
+        top: 0;
+        width: 260px;
+        height: 100vh;
+        flex-shrink: 0;
+        overflow-y: auto;
+        padding: 1.5rem 1rem;
+        background: #0f172a;
+        color: #cbd5e1;
+        box-shadow: none;
+        backdrop-filter: none;
+        border: 0;
+      }
+      .settings-sidebar .settings-brand {
+        padding: 0 0.75rem 1.25rem;
+        margin-bottom: 1rem;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+      }
+      .settings-brand-title {
+        margin: 0;
+        color: #ffffff;
+        font-size: 1.05rem;
+        font-weight: 700;
+      }
+      .settings-brand-sub {
+        margin: 0.2rem 0 0;
+        color: #94a3b8;
+        font-size: 0.85rem;
+      }
+      .settings-sidebar .nav {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+      }
+      .settings-page .settings-sidebar .nav-link {
+        display: block;
+        padding: 0.65rem 0.85rem;
+        border-radius: 10px;
+        color: #cbd5e1;
+        font-size: 0.95rem;
+        font-weight: 500;
+        white-space: nowrap;
+        text-decoration: none;
+        transition: background-color 0.2s ease, color 0.2s ease;
+      }
+      .settings-page .settings-sidebar .nav-link:hover {
+        background: rgba(255, 255, 255, 0.08);
+        color: #ffffff;
+      }
+      .settings-page .settings-sidebar .nav-link.active {
+        background: #2563eb;
+        color: #ffffff;
+      }
+      .settings-main {
+        flex: 1 1 auto;
+        min-width: 0;
+        padding: 2rem;
+      }
+      .settings-eyebrow {
+        margin: 0 0 0.25rem;
+        color: #64748b;
+        font-size: 0.75rem;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+      .settings-title {
+        margin: 0 0 1.5rem;
+        font-size: 1.6rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+      .settings-card {
+        background: #ffffff;
+        border: 1px solid #e5e7eb;
+        border-radius: 16px;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.06);
+      }
+      .settings-card-body {
+        padding: 1.5rem;
+      }
+      .settings-page .settings-tabs {
+        flex-wrap: nowrap;
+        gap: 0.25rem;
+        overflow-x: auto;
+        border-bottom: 1px solid #e5e7eb;
+      }
+      .settings-page .settings-tabs .nav-link {
+        padding: 0.75rem 1rem;
+        border: 0;
+        border-bottom: 2px solid transparent;
+        border-radius: 0;
+        color: #64748b;
+        font-weight: 600;
+        white-space: nowrap;
+        background: transparent;
+      }
+      .settings-page .settings-tabs .nav-link:hover {
+        color: #0f172a;
+      }
+      .settings-page .settings-tabs .nav-link.active {
+        color: #2563eb;
+        border-bottom-color: #2563eb;
+        background: transparent;
+      }
+      .settings-page .tab-content {
+        padding-top: 1.5rem;
+      }
+      .settings-page .list-group {
+        border: 1px solid #e5e7eb;
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .settings-page .list-group-item {
+        padding: 0.85rem 1rem;
+        border-color: #eef2f7;
+      }
+      .settings-page .form-control {
+        border-radius: 10px;
+        padding: 0.6rem 0.8rem;
+      }
+      .settings-page .btn {
+        border-radius: 10px;
+        font-weight: 600;
+      }
+      .settings-page .btn-primary {
+        background: #2563eb;
+        border-color: #2563eb;
+        box-shadow: none;
+      }
+      .settings-page .btn-primary:hover {
+        background: #1d4ed8;
+        border-color: #1d4ed8;
+      }
+      .settings-page h3.h6 {
+        margin-bottom: 0.75rem;
+        color: #334155;
+      }
+      @media (max-width: 991.98px) {
+        .settings-layout {
+          flex-direction: column;
+        }
+        .settings-page .settings-sidebar {
+          position: static;
+          width: 100%;
+          height: auto;
+          padding: 1rem;
+        }
+        .settings-sidebar .settings-brand {
+          padding-bottom: 0.75rem;
+          margin-bottom: 0.75rem;
+        }
+        .settings-sidebar .nav {
+          flex-direction: row;
+          overflow-x: auto;
+          padding-bottom: 0.25rem;
+        }
+        .settings-main {
+          padding: 1rem;
+        }
+      }
+      @media (max-width: 575.98px) {
+        .settings-title {
+          font-size: 1.35rem;
+        }
+        .settings-card-body {
+          padding: 1rem;
+        }
+      }
+    </style>
   </head>
-  <body class="dashboard-page">
-    <div class="d-flex min-vh-100">
-      <aside class="sidebar bg-dark text-white p-4">
-        <div class="mb-4">
-          <h2 class="h5 fw-bold">Production Data</h2>
-          <p class="text-secondary small mb-0">Quản lý danh mục</p>
+  <body class="settings-page">
+    <div class="settings-layout">
+      <aside class="settings-sidebar">
+        <div class="settings-brand">
+          <h2 class="settings-brand-title">Production Data</h2>
+          <p class="settings-brand-sub">Quản lý danh mục</p>
         </div>
-        <nav class="nav flex-column gap-2">
+        <nav class="nav">
           <a class="nav-link" href="./dashboard.html">Dashboard</a>
           <a class="nav-link" href="./production.html">Phần trăm BTP</a>
           <a class="nav-link" href="./nhap-lieu-san-xuat.html">Năng suất sản xuất</a>
@@ -46,17 +207,15 @@
         </nav>
       </aside>
 
-      <main class="flex-grow-1 bg-light p-4">
-        <header class="d-flex flex-column flex-lg-row justify-content-between align-items-start align-items-lg-center gap-3 mb-4">
-          <div>
-            <p class="text-muted mb-1">Quản trị</p>
-            <h1 class="h3 fw-bold mb-0">Quản lý danh mục</h1>
-          </div>
+      <main class="settings-main">
+        <header class="mb-4">
+          <p class="settings-eyebrow">Quản trị</p>
+          <h1 class="settings-title">Quản lý danh mục</h1>
         </header>
 
-        <div class="card border-0 shadow-sm rounded-4">
-          <div class="card-body">
-            <ul class="nav nav-tabs" id="settingsTabs" role="tablist">
+        <div class="settings-card">
+          <div class="settings-card-body">
+            <ul class="nav settings-tabs" id="settingsTabs" role="tablist">
               <li class="nav-item" role="presentation"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabNhaCungCap" type="button">Nhà cung cấp</button></li>
               <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabVung" type="button">Vùng nguyên liệu</button></li>
               <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabLoaiNguyenLieu" type="button">Loại nguyên liệu</button></li>

@@ -69,7 +69,11 @@ const elements = {
   generatedHead: $('generatedHead'),
   generatedRows: $('generatedRows'),
   generatedCount: $('generatedCount'),
-  generatedEmpty: $('generatedEmpty')
+  generatedEmpty: $('generatedEmpty'),
+  weighingRecordSearch: $('weighingRecordSearch'),
+  weighingRecordOptions: $('weighingRecordOptions'),
+  weighingRecordHint: $('weighingRecordHint'),
+  weighingRecordTtch: $('weighingRecordTtch')
 };
 
 const fields = {
@@ -84,8 +88,11 @@ const fields = {
 
 const state = {
   lots: [],
+  weighingRecords: [],
   canDelete: false,
+  isDev: false,
   stopListening: null,
+  stopWeighingRecordsListening: null,
   submitting: false,
   sort: { key: 'createdAt', dir: 'desc' }
 };
@@ -330,6 +337,36 @@ function resetForm() {
   elements.form.reset();
   Object.keys(fields).forEach(clearFieldError);
   fields.receivedDate.input.value = todayValue();
+  elements.weighingRecordHint.textContent = 'Chọn mã lô để tự điền ngày, biển số, tổng cân và Phiếu TTCH.';
+}
+
+function renderWeighingRecordOptions() {
+  const fragment = document.createDocumentFragment();
+  state.weighingRecords.forEach((record) => {
+    const option = document.createElement('option');
+    option.value = record.lotCode;
+    option.label = `${formatDate(String(record.dateTime || '').slice(0, 10))} · ${record.vehiclePlate || '-'} · ${formatKg(record.totalTruckWeight)} kg`;
+    fragment.append(option);
+  });
+  elements.weighingRecordOptions.replaceChildren(fragment);
+  elements.weighingRecordHint.textContent = state.weighingRecords.length
+    ? 'Chọn mã lô để tự điền ngày, biển số, tổng cân và Phiếu TTCH.'
+    : 'Chưa có mã lô nào được lưu từ phiếu Cân xoài xuống xe.';
+}
+
+function applyWeighingRecord(code) {
+  const lotCode = String(code || '').trim().toUpperCase();
+  const record = state.weighingRecords.find((item) => item.lotCode === lotCode);
+  if (!record) return;
+
+  fields.lotCode.input.value = record.lotCode;
+  fields.receivedDate.input.value = String(record.dateTime || '').slice(0, 10);
+  fields.vehiclePlate.input.value = record.vehiclePlate || '';
+  fields.initialKg.input.value = String(Number(record.totalTruckWeight) || '');
+  const ttchSlip = record.slip?.ttchSlip;
+  elements.weighingRecordTtch.value = ttchSlip === null || ttchSlip === undefined ? '' : String(ttchSlip);
+  elements.weighingRecordHint.textContent = `Đã chọn mã lô ${record.lotCode}. Có thể bổ sung loại hàng và vùng/cửa khẩu.`;
+  ['lotCode', 'receivedDate', 'vehiclePlate', 'initialKg'].forEach(clearFieldError);
 }
 
 function setSubmitting(submitting) {
@@ -619,15 +656,14 @@ function passwordErrorMessage(error, fallback) {
 function openSetPasswordDialog(configured) {
   openPasswordDialog(
     {
-      title: configured ? 'Đổi mật khẩu xoá' : 'Đặt mật khẩu xoá',
-      message: configured ? '' : 'Mật khẩu này sẽ được hỏi mỗi khi xoá dữ liệu.',
-      currentLabel: configured ? 'Mật khẩu hiện tại' : '',
+      title: configured ? 'Tạo lại mật khẩu xoá' : 'Đặt mật khẩu xoá',
+      message: 'Mật khẩu này sẽ được hỏi mỗi khi xoá dữ liệu.',
       askNew: true,
       submitLabel: 'Lưu mật khẩu'
     },
-    async ({ current, next }) => {
+    async ({ next }) => {
       try {
-        await setDeletePassword({ currentPassword: current, newPassword: next });
+        await setDeletePassword({ newPassword: next });
       } catch (error) {
         console.error('setDeletePassword failed:', error);
         throw new Error(passwordErrorMessage(error, 'Không thể lưu mật khẩu. Vui lòng thử lại.'));
@@ -638,8 +674,8 @@ function openSetPasswordDialog(configured) {
 }
 
 async function handleSetPasswordClick() {
-  if (!state.canDelete) {
-    showToast('Chỉ admin hoặc dev mới được đổi mật khẩu xoá.', 'error');
+  if (!state.isDev) {
+    showToast('Chỉ dev mới được đặt hoặc tạo lại mật khẩu xoá.', 'error');
     return;
   }
   if (!navigator.onLine) {
@@ -678,6 +714,10 @@ function handleDelete(lot) {
       } catch (error) {
         if (error?.details?.reason === 'NO_DELETE_PASSWORD') {
           closePasswordDialog();
+          if (!state.isDev) {
+            showToast('Chưa có mật khẩu xoá. Nhờ dev đặt mật khẩu.', 'error');
+            return;
+          }
           showToast('Chưa có mật khẩu xoá. Hãy đặt mật khẩu trước.', 'info');
           openSetPasswordDialog(false);
           return;
@@ -696,6 +736,10 @@ function stopListening() {
   if (state.stopListening) {
     state.stopListening();
     state.stopListening = null;
+  }
+  if (state.stopWeighingRecordsListening) {
+    state.stopWeighingRecordsListening();
+    state.stopWeighingRecordsListening = null;
   }
 }
 
@@ -719,6 +763,35 @@ function startListening() {
       setConnection('Mất kết nối', true);
       setRefreshing(false);
       showToast(describeError(error, 'Không tải được danh sách nhập hàng.'), 'error');
+    }
+  );
+  startListeningWeighingRecords();
+}
+
+let pendingWeighingLotCode = new URLSearchParams(window.location.search).get('lotCode');
+
+function startListeningWeighingRecords() {
+  if (state.stopWeighingRecordsListening) state.stopWeighingRecordsListening();
+  const recordsQuery = query(collection(db, 'mangoWeighingRecords'), orderBy('dateTime', 'desc'));
+  state.stopWeighingRecordsListening = onSnapshot(
+    recordsQuery,
+    (snapshot) => {
+      state.weighingRecords = snapshot.docs.map((document) => ({
+        ...document.data(),
+        lotCode: document.id
+      }));
+      renderWeighingRecordOptions();
+      if (pendingWeighingLotCode && state.weighingRecords.some((record) => record.lotCode === pendingWeighingLotCode)) {
+        const lotCode = pendingWeighingLotCode;
+        pendingWeighingLotCode = null;
+        elements.weighingRecordSearch.value = lotCode;
+        applyWeighingRecord(lotCode);
+      }
+    },
+    (error) => {
+      console.error('Mango weighing records listener failed:', error);
+      elements.weighingRecordHint.textContent = 'Không tải được danh sách mã lô phiếu cân.';
+      showToast(describeError(error, 'Không tải được danh sách mã lô phiếu cân.'), 'error');
     }
   );
 }
@@ -777,9 +850,11 @@ async function initialise() {
   setHidden(elements.listPanel, false);
   setHidden(elements.generatedPanel, false);
   state.canDelete = isPrivilegedRole(profile?.role);
+  state.isDev = profile?.role === 'dev';
   document.querySelectorAll('[data-admin-only]').forEach((link) => { link.hidden = !state.canDelete; });
   setHidden(elements.actionsHeader, !state.canDelete);
   setHidden($('adminTools'), !state.canDelete);
+  setHidden($('setDeletePasswordBtn'), !state.isDev);
   fields.receivedDate.input.value = todayValue();
   startListening();
 }
@@ -804,6 +879,12 @@ elements.refresh.addEventListener('click', startListening);
 elements.clearFilter.addEventListener('click', clearFilters);
 elements.search.addEventListener('input', renderList);
 elements.dateFilter.addEventListener('input', renderList);
+elements.weighingRecordSearch.addEventListener('change', () => {
+  applyWeighingRecord(elements.weighingRecordSearch.value);
+});
+elements.weighingRecordSearch.addEventListener('input', () => {
+  applyWeighingRecord(elements.weighingRecordSearch.value);
+});
 
 window.addEventListener('online', () => {
   setConnection('Đã kết nối');

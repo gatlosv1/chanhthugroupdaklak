@@ -52,6 +52,13 @@
         </div>
 
         <form id="createLotForm" class="form-grid" novalidate>
+          <label class="field span-all">
+            <span class="field-label">Tìm / chọn mã lô từ phiếu cân xoài</span>
+            <input id="weighingRecordSearch" type="search" list="weighingRecordOptions" autocomplete="off" placeholder="Nhập mã lô để tìm" />
+            <datalist id="weighingRecordOptions"></datalist>
+            <small id="weighingRecordHint" class="field-hint">Chọn mã lô để tự điền ngày, biển số, tổng cân và Phiếu TTCH.</small>
+          </label>
+
           <label class="field">
             <span class="field-label">Mã lô <b class="req">*</b></span>
             <input id="newLotCode" name="lotCode" type="text" autocomplete="off" autocapitalize="characters" maxlength="80" placeholder="XM-20260927-001" aria-describedby="newLotCodeError" />
@@ -87,6 +94,11 @@
             <span class="field-label">Khối lượng đầu vào (kg) <b class="req">*</b></span>
             <input id="newLotKg" name="initialKg" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" aria-describedby="newLotKgError" />
             <small id="newLotKgError" class="field-error" role="alert"></small>
+          </label>
+
+          <label class="field">
+            <span class="field-label">Phiếu cân tay (từ phiếu cân)</span>
+            <input id="weighingRecordTtch" type="text" readonly placeholder="Chưa chọn mã lô" />
           </label>
 
           <label class="field span-all">

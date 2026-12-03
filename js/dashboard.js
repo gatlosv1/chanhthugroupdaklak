@@ -66,10 +66,28 @@ function getSelectedValues(select) {
   return select.value ? [select.value] : [];
 }
 
-// Lấy toàn bộ quyền trang đang được chọn
-function getAllPagePermissions() {
-  const selects = document.querySelectorAll('.page-access-select');
-  return [...selects].map((select) => select.value).filter(Boolean);
+// Lấy toàn bộ quyền trang của một form (tạo mới hoặc chỉnh sửa)
+// Khi bật "Chọn tất cả trang" thì trả về đủ mọi trang
+function getFormPagePermissions(formId) {
+  const form = document.getElementById(formId);
+  if (!form) return [];
+  if (form.dataset.allPages === 'true') return [...ALL_PAGE_PERMISSIONS];
+  return [...form.querySelectorAll('.page-access-select')].map((select) => select.value).filter(Boolean);
+}
+
+// Khóa hoặc mở các ô chọn trang của một form theo chế độ "tất cả trang"
+function applyAllPagesLock(formId, enabled) {
+  const form = document.getElementById(formId);
+  if (!form) return;
+  form.dataset.allPages = enabled ? 'true' : 'false';
+  form.querySelectorAll('.page-access-select').forEach((select) => {
+    select.disabled = enabled;
+    select.value = '';
+  });
+  const toggleButton = form.querySelector('[data-all-pages-toggle]');
+  if (toggleButton) {
+    toggleButton.textContent = enabled ? 'Bỏ chọn tất cả' : 'Chọn tất cả trang';
+  }
 }
 
 // Gán giá trị quyền có sẵn vào các select
@@ -84,37 +102,28 @@ function applyPermissionValuesToSelectors(selectors, values = []) {
 }
 
 // Hiện ô chọn tổ khi có quyền tách múi
-function toggleTeamField(teamField, contextSelector = '.page-access-select') {
-  const selections = Array.from(document.querySelectorAll(contextSelector)).map((select) => select.value).filter(Boolean);
-  const visible = selections.includes('congTachMui');
+function toggleTeamField(teamField, permissions = []) {
+  const visible = permissions.includes('congTachMui');
   teamField?.classList.toggle('d-none', !visible);
   if (!visible && teamField) teamField.value = '';
+}
+
+const TEAM_FIELD_BY_FORM = {
+  createUserForm: createUserTeamId,
+  editUserForm: editUserTeamId
+};
+
+// Cập nhật ô chọn tổ theo quyền trang hiện tại của form
+function refreshTeamField(formId) {
+  toggleTeamField(TEAM_FIELD_BY_FORM[formId], getFormPagePermissions(formId));
 }
 
 // Chuyển danh sách quyền trang thành chuỗi hiển thị
 // Admin và dev mặc định xem như có toàn bộ quyền
 function formatPermissions(user) {
-  const hasFullAccess = user.role === 'admin' || user.role === 'dev';
-  const permissions = Array.isArray(user.pagePermissions) && user.pagePermissions.length
-    ? user.pagePermissions
-    : (hasFullAccess ? ALL_PAGE_PERMISSIONS : []);
+  if (user.role === 'admin' || user.role === 'dev') return 'Toàn quyền';
+  const permissions = Array.isArray(user.pagePermissions) ? user.pagePermissions : [];
   return permissions.map((key) => pagePermissionLabels[key] || key).join(', ') || user.department || 'Chưa phân quyền';
-}
-
-// Tự động điền đủ quyền nếu chọn vai trò admin/dev
-function applyAdminPermissions(roleValue, selectors = ['createUserPermissionOne', 'createUserPermissionTwo', 'createUserPermissionThree']) {
-  const isFullAccess = roleValue === 'admin' || roleValue === 'dev';
-  selectors.forEach((selector, index) => {
-    const element = document.getElementById(selector);
-    if (!element) return;
-    if (isFullAccess) {
-      element.value = ALL_PAGE_PERMISSIONS[index] || '';
-      return;
-    }
-    if (!element.value) {
-      element.value = '';
-    }
-  });
 }
 
 // Lấy danh sách quyền tính năng đang được tích
@@ -147,8 +156,13 @@ function renderTeamOptions() {
   [createUserTeamId, editUserTeamId].forEach((select) => {
     if (!select) return;
     select.replaceChildren(new Option('-- Chọn tổ --', ''));
-    congTachMuiTeams.forEach((team) => select.appendChild(new Option(`${team.id} - ${team.name}`, team.id)));
+    congTachMuiTeams.forEach((team) => select.appendChild(new Option(team.name || team.id, team.id)));
   });
+}
+// Lấy tên tổ từ id tổ đã lưu, trả về chuỗi rỗng nếu không tìm thấy
+function getTeamName(teamId) {
+  if (!teamId) return '';
+  return congTachMuiTeams.find((team) => team.id === teamId)?.name || '';
 }
 // Tạo mật khẩu mặc định theo vai trò hoặc sinh ngẫu nhiên khi cần.
 function generatePassword(length = 12, role = 'staff') {
@@ -156,7 +170,7 @@ function generatePassword(length = 12, role = 'staff') {
     dev: 'Dev@123',
     admin: 'Admin@123',
     staff: 'ChanhThu@2026'
-  };
+  };  
 
   if (rolePasswords[role]) {
     return rolePasswords[role];
@@ -248,7 +262,9 @@ async function loadUsers() {
       return;
     }
 
-    const rows = users.map((user) => {
+    const rolePriority = { dev: 0, admin: 1, staff: 2 };
+    const sortedUsers = [...users].sort((a, b) => (rolePriority[a.role] ?? 2) - (rolePriority[b.role] ?? 2));
+    const rows = sortedUsers.map((user) => {
       const roleLabel = user.role === 'dev' ? 'Dev' : user.role === 'admin' ? 'Admin' : 'Staff';
       const row = document.createElement('tr');
       row.append(
@@ -257,15 +273,21 @@ async function loadUsers() {
         createUserCell(user.password),
         createUserCell(roleLabel),
         createUserCell(formatPermissions(user)),
-        createUserCell(user.teamId || 'Chưa phân tổ')
+        createUserCell(getTeamName(user.teamId) || 'Chưa phân tổ')
       );
 
       const actionsCell = document.createElement('td');
-      actionsCell.append(
+      const actionButtons = [
         createUserActionButton('Sửa', 'edit', user.id, 'btn btn-sm btn-outline-primary me-2'),
         createUserActionButton('Xóa', 'delete', user.id, 'btn btn-sm btn-outline-danger me-2'),
         createUserActionButton('Đặt lại mật khẩu', 'reset', user.id, 'btn btn-sm btn-outline-secondary')
-      );
+      ];
+      const canManage = canManageTargetRole(user.role);
+      actionButtons.forEach((button) => {
+        button.disabled = !canManage;
+        if (!canManage) button.title = 'Chỉ dev mới được thao tác với tài khoản dev.';
+      });
+      actionsCell.append(...actionButtons);
       row.appendChild(actionsCell);
       return row;
     });
@@ -278,6 +300,11 @@ async function loadUsers() {
     userActionStatus.textContent = error.message || 'Không thể tải dữ liệu.';
   }
 }
+/** Admin/staff không được sửa, xoá hay đặt lại mật khẩu tài khoản dev. */
+function canManageTargetRole(targetRole) {
+  return targetRole !== 'dev' || currentRole === 'dev';
+}
+
 // Hiển thị panel chỉnh sửa thông tin người dùng.
 function showEditPanel(user) {
   if (!userEditPanel || !editUserForm) return;
@@ -293,14 +320,17 @@ function showEditPanel(user) {
     checkbox.checked = existingPermissions.includes(checkbox.value);
   });
   const permissionSelectors = ['editUserPermissionOne', 'editUserPermissionTwo', 'editUserPermissionThree'];
-  applyAdminPermissions(editUserRole.value, permissionSelectors);
-  permissionSelectors.forEach((selector, index) => {
-    const select = document.getElementById(selector);
-    if (!select) return;
-    select.value = permissionValues[index] || ALL_PAGE_PERMISSIONS[index] || '';
-  });
+  const isAllPages = ALL_PAGE_PERMISSIONS.every((key) => permissionValues.includes(key));
+  applyAllPagesLock('editUserForm', isAllPages);
+  if (!isAllPages) {
+    permissionSelectors.forEach((selector, index) => {
+      const select = document.getElementById(selector);
+      if (!select) return;
+      select.value = permissionValues[index] || '';
+    });
+  }
   editUserTeamId.value = user.teamId || '';
-  toggleTeamField(editUserTeamId, '.page-access-select');
+  refreshTeamField('editUserForm');
   editUserPassword.value = '';
   userEditPanel.classList.remove('d-none');
 }
@@ -309,6 +339,7 @@ function hideEditPanel() {
   if (!userEditPanel) return;
   userEditPanel.classList.add('d-none');
   editUserForm.reset();
+  applyAllPagesLock('editUserForm', false);
 }
 
 createUserForm?.addEventListener('submit', async (event) => {
@@ -330,7 +361,7 @@ createUserForm?.addEventListener('submit', async (event) => {
   const password = passwordInput.value.trim() || generatePassword(12, role);
   const displayName = nameInput.value.trim();
   const isFullAccessRole = role === 'admin' || role === 'dev';
-  const department = isFullAccessRole ? [...ALL_PAGE_PERMISSIONS] : getAllPagePermissions();
+  const department = isFullAccessRole ? [...ALL_PAGE_PERMISSIONS] : getFormPagePermissions('createUserForm');
   const teamId = teamIdInput.value;
   const featurePermissions = getSelectedFeaturePermissions('#createPermissionList .permission-checkbox');
   const resolvedPermissions = resolveFeaturePermissionsForRole(role, featurePermissions);
@@ -371,7 +402,7 @@ createUserForm?.addEventListener('submit', async (event) => {
       passwordElement
     );
     createUserForm.reset();
-    createUserStatus.textContent = 'Tạo tài khoản thành công.';
+    applyAllPagesLock('createUserForm', false);
     await loadUsers();
   } catch (error) {
     createUserStatus.textContent = error.message || 'Không thể tạo tài khoản.';
@@ -383,38 +414,48 @@ createUserForm?.addEventListener('submit', async (event) => {
 
 document.querySelectorAll('.page-access-select').forEach((select) => {
   select.addEventListener('change', () => {
-    const values = getAllPagePermissions();
+    const formId = select.closest('form')?.id;
+    const values = getFormPagePermissions(formId);
     if (new Set(values).size !== values.length) {
       showToast('Mỗi quyền truy cập chỉ được chọn một lần.', 'error');
     }
-    toggleTeamField(createUserTeamId, '.page-access-select');
-    toggleTeamField(editUserTeamId, '.page-access-select');
+    refreshTeamField(formId);
+  });
+});
+
+document.querySelectorAll('[data-all-pages-toggle]').forEach((button) => {
+  button.addEventListener('click', () => {
+    const formId = button.dataset.allPagesToggle;
+    const form = document.getElementById(formId);
+    const enable = form?.dataset.allPages !== 'true';
+    applyAllPagesLock(formId, enable);
+    refreshTeamField(formId);
   });
 });
 
 const createUserRole = document.getElementById('createUserRole');
 if (createUserRole) {
   createUserRole.addEventListener('change', () => {
-    applyAdminPermissions(createUserRole.value, ['createUserPermissionOne', 'createUserPermissionTwo', 'createUserPermissionThree']);
+    applyAllPagesLock('createUserForm', createUserRole.value === 'admin' || createUserRole.value === 'dev');
     setFeaturePermissionsForRole(createUserRole.value, '.permission-checkbox');
     if (createUserRole.value === 'admin' || createUserRole.value === 'dev') {
       createUserTeamId.value = '';
       createUserTeamId.classList.add('d-none');
     } else {
-      toggleTeamField(createUserTeamId, '.page-access-select');
+      refreshTeamField('createUserForm');
     }
   });
 }
 
 if (editUserRole) {
   editUserRole.addEventListener('change', () => {
-    applyAdminPermissions(editUserRole.value, ['editUserPermissionOne', 'editUserPermissionTwo', 'editUserPermissionThree']);
+    applyAllPagesLock('editUserForm', editUserRole.value === 'admin' || editUserRole.value === 'dev');
     setFeaturePermissionsForRole(editUserRole.value, '#editPermissionList .permission-checkbox');
     if (editUserRole.value === 'admin' || editUserRole.value === 'dev') {
       editUserTeamId.value = '';
       editUserTeamId.classList.add('d-none');
     } else {
-      toggleTeamField(editUserTeamId, '.page-access-select');
+      refreshTeamField('editUserForm');
     }
   });
 }
@@ -608,7 +649,13 @@ editUserForm?.addEventListener('submit', async (event) => {
   }
 
   try {
-    const permissions = editUserRole.value === 'admin' || editUserRole.value === 'dev' ? [...ALL_PAGE_PERMISSIONS] : getAllPagePermissions();
+    const existingUser = (await getAllUsersProfiles()).find((item) => item.id === userId);
+    if (!canManageTargetRole(existingUser?.role) || (editUserRole.value === 'dev' && currentRole !== 'dev')) {
+      showToast('Chỉ dev mới được chỉnh sửa tài khoản dev hoặc cấp quyền dev.', 'error');
+      return;
+    }
+
+    const permissions = editUserRole.value === 'admin' || editUserRole.value === 'dev' ? [...ALL_PAGE_PERMISSIONS] : getFormPagePermissions('editUserForm');
     const featurePermissions = getSelectedFeaturePermissions('#editPermissionList .permission-checkbox');
     const resolvedPermissions = resolveFeaturePermissionsForRole(editUserRole.value, featurePermissions);
 

@@ -250,7 +250,8 @@
   font-weight: 600;
 }
 
-.dashboard-page .admin-only.is-hidden {
+.dashboard-page .admin-only.is-hidden,
+.dashboard-page .d-none {
   display: none !important;
 }
 

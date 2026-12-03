@@ -20,6 +20,12 @@ service cloud.firestore {
       );
     }
 
+    function isDev() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'dev';
+    }
+
     match /users/{userId} {
       allow read: if isOwner(userId) || isAdmin();
 
@@ -35,6 +41,7 @@ service cloud.firestore {
         ) || (
           isAdmin()
           && request.resource.data.role in ['admin', 'staff', 'dev']
+          && (isDev() || request.resource.data.role != 'dev')
           && request.resource.data.email is string
           && request.resource.data.keys().hasOnly([
             'name', 'email', 'role', 'department', 'departmentId', 'pagePermissions', 'permissions', 'teamId', 'avatar', 'createdAt', 'updatedAt', 'password'
@@ -48,9 +55,12 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly([
             'name', 'email', 'role', 'department', 'departmentId', 'pagePermissions', 'permissions', 'teamId', 'avatar', 'createdAt', 'updatedAt', 'password'
           ])
-        ) || isAdmin();
+        ) || (
+          isAdmin()
+          && (isDev() || (resource.data.role != 'dev' && request.resource.data.role != 'dev'))
+        );
 
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() && (isDev() || resource.data.role != 'dev');
     }
 
     match /production/{docId} {
@@ -162,6 +172,42 @@ service cloud.firestore {
     match /lots/{lotId} {
       allow read: if isSignedIn();
       allow write: if false;
+    }
+
+    // Frozen-mango weighing slips are immutable source records keyed by their entered lot code.
+    match /mangoWeighingRecords/{lotCode} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && lotCode.matches('^[A-Z0-9][A-Z0-9-]{2,79}$')
+        && request.resource.data.keys().hasOnly(['dateTime', 'vehiclePlate', 'totalTruckWeight', 'slip'])
+        && request.resource.data.keys().hasAll(['dateTime', 'vehiclePlate', 'totalTruckWeight', 'slip'])
+        && request.resource.data.dateTime is string
+        && request.resource.data.dateTime.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$')
+        && request.resource.data.vehiclePlate is string
+        && request.resource.data.vehiclePlate.size() > 0
+        && request.resource.data.vehiclePlate.size() <= 30
+        && request.resource.data.totalTruckWeight is number
+        && request.resource.data.totalTruckWeight > 0
+        && request.resource.data.slip is map
+        && request.resource.data.slip.keys().hasOnly([
+          'lotCode', 'dateTime', 'plateNumber', 'ttchSlip', 'lots', 'weightCols', 'rows'
+        ])
+        && request.resource.data.slip.keys().hasAll([
+          'lotCode', 'dateTime', 'plateNumber', 'ttchSlip', 'lots', 'weightCols', 'rows'
+        ])
+        && request.resource.data.slip.lotCode == lotCode
+        && request.resource.data.slip.dateTime == request.resource.data.dateTime
+        && request.resource.data.slip.plateNumber == request.resource.data.vehiclePlate
+        && (request.resource.data.slip.ttchSlip == null
+          || (request.resource.data.slip.ttchSlip is number
+            && request.resource.data.slip.ttchSlip >= 0))
+        && request.resource.data.slip.lots is list
+        && request.resource.data.slip.weightCols is int
+        && request.resource.data.slip.weightCols >= 5
+        && request.resource.data.slip.weightCols <= 11
+        && request.resource.data.slip.rows is list
+        && request.resource.data.slip.rows.size() > 0;
+      allow update, delete: if false;
     }
 
     // Append-only genealogy events. The Cloud Functions Admin SDK bypasses Rules.

@@ -452,13 +452,22 @@ async function assertDeletePassword(db, password) {
   }
 }
 
-/** Đặt hoặc đổi mật khẩu xoá (admin/dev). Đổi mật khẩu cần nhập mật khẩu hiện tại. */
+/** Chỉ tài khoản role dev mới được qua. */
+async function assertDevOnly(db, context, message) {
+  const userSnapshot = await db.collection('users').doc(context.auth.uid).get();
+  const role = userSnapshot.exists ? userSnapshot.data()?.role : '';
+  if (role !== 'dev') {
+    throw new functions.https.HttpsError('permission-denied', message);
+  }
+}
+
+/** Đặt hoặc tạo lại mật khẩu xoá (chỉ dev, không cần mật khẩu cũ). */
 exports.setDeletePassword = functions.region('asia-southeast1').https.onCall(rateLimit.withRateLimit('write', async (data, context) => {
   if (!context.auth) {
     throw new functions.https.HttpsError('unauthenticated', 'Bạn cần đăng nhập.');
   }
   const db = admin.firestore();
-  await assertPrivileged(db, context, 'Chỉ admin hoặc dev mới được đặt mật khẩu xoá.');
+  await assertDevOnly(db, context, 'Chỉ dev mới được đặt hoặc tạo lại mật khẩu xoá.');
 
   const newPassword = typeof data?.newPassword === 'string' ? data.newPassword : '';
   if (newPassword.length < MIN_PASSWORD_LENGTH || newPassword.length > 100) {
@@ -467,12 +476,6 @@ exports.setDeletePassword = functions.region('asia-southeast1').https.onCall(rat
 
   const ref = db.collection(DELETE_PASSWORD_DOC[0]).doc(DELETE_PASSWORD_DOC[1]);
   const existing = await ref.get();
-  if (existing.exists && existing.data()?.hash) {
-    if (!(await checkDeletePassword(db, data?.currentPassword))) {
-      throw new functions.https.HttpsError('permission-denied', 'Mật khẩu hiện tại không đúng.', { reason: 'WRONG_DELETE_PASSWORD' });
-    }
-  }
-
   const salt = crypto.randomBytes(16).toString('hex');
   await ref.set({
     salt,

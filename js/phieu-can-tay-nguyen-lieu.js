@@ -1,4 +1,5 @@
 const STORAGE_KEY = document.body.dataset.storageKey || 'chanhthu_can_tay_v4';
+const LOT_QC_COUNT = Number.parseInt(document.body.dataset.lotQcCount, 10) || 8;
 
       // Danh mục mã – khớp với file mẫu
       const materialCatalog = [
@@ -67,6 +68,7 @@ const STORAGE_KEY = document.body.dataset.storageKey || 'chanhthu_can_tay_v4';
 
       const els = {
         dateTimeInput: document.getElementById('dateTimeInput'),
+        lotCode: document.getElementById('lotCode'),
         plateNumber: document.getElementById('plateNumber'),
         ttchSlip: document.getElementById('ttchSlip'),
         totalTruckWeight: document.getElementById('totalTruckWeight'),
@@ -133,7 +135,7 @@ const STORAGE_KEY = document.body.dataset.storageKey || 'chanhthu_can_tay_v4';
 
       /* ---------- Render ---------- */
       function renderLots() {
-        els.lotContainer.innerHTML = Array.from({ length: 8 }, (_, i) => {
+        els.lotContainer.innerHTML = Array.from({ length: LOT_QC_COUNT }, (_, i) => {
           const n = i + 1;
           const def = n === 1 ? 'DM' : n === 2 ? 'DK' : n === 5 ? 'DM' : n === 6 ? 'DK' : '';
           return `
@@ -416,7 +418,7 @@ const STORAGE_KEY = document.body.dataset.storageKey || 'chanhthu_can_tay_v4';
       }
 
       function getLots() {
-        return Array.from({ length: 8 }, (_, i) => ({
+        return Array.from({ length: LOT_QC_COUNT }, (_, i) => ({
           short: normalizeLotValue(document.getElementById(`lot${i + 1}Short`)?.value),
           detail: normalizeLotValue(document.getElementById(`lot${i + 1}Detail`)?.value)
         }));
@@ -442,6 +444,7 @@ const STORAGE_KEY = document.body.dataset.storageKey || 'chanhthu_can_tay_v4';
           traceabilityLinkedAt: document.getElementById('traceabilityLinkedAt')?.value || '',
           savedAt: new Date().toISOString()
         };
+        if (els.lotCode) payload.lotCode = els.lotCode.value.trim().toUpperCase();
         localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
       }
 
@@ -459,6 +462,7 @@ const STORAGE_KEY = document.body.dataset.storageKey || 'chanhthu_can_tay_v4';
         try {
           const p = JSON.parse(raw);
           if (p.dateTime) els.dateTimeInput.value = p.dateTime;
+          if (p.lotCode && els.lotCode) els.lotCode.value = p.lotCode;
           if (p.plateNumber) els.plateNumber.value = p.plateNumber;
           if (p.ttchSlip !== undefined) els.ttchSlip.value = p.ttchSlip;
           if (p.currentMa) els.currentMa.value = p.currentMa;
@@ -644,6 +648,7 @@ const STORAGE_KEY = document.body.dataset.storageKey || 'chanhthu_can_tay_v4';
         els.currentMa.value = 'DK';
         if (els.currentKho) els.currentKho.value = 'GIA PHÚC-BI MÃO';
         els.plateNumber.value = '';
+        if (els.lotCode) els.lotCode.value = '';
         els.ttchSlip.value = '';
         els.bigInput.value = '';
         ['traceabilityLotCode', 'traceabilityLotId', 'traceabilityLinkedAt'].forEach(id => {
@@ -715,8 +720,11 @@ const STORAGE_KEY = document.body.dataset.storageKey || 'chanhthu_can_tay_v4';
             saveLocal();
           });
         });
+        if (els.lotCode) {
+          els.lotCode.addEventListener('input', saveLocal);
+        }
 
-        for (let i = 1; i <= 8; i++) {
+        for (let i = 1; i <= LOT_QC_COUNT; i++) {
           const s = document.getElementById(`lot${i}Short`);
           const d = document.getElementById(`lot${i}Detail`);
           if (s) s.addEventListener('input', saveLocal);

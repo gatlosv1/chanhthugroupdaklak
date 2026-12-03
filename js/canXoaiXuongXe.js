@@ -1,57 +1,27 @@
 import { getCurrentUser, waitForAuth } from './auth.js';
-import { requirePageAccess } from './pageAccess.js';
-import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-functions.js';
+import { db } from './firebase.js';
+import { showToast } from './utils.js';
+import { doc, getDoc, setDoc } from 'https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js';
 
 const STORAGE_KEY = document.body.dataset.storageKey;
-const CREATE_TIMEOUT_MS = 30000;
+const COLLECTION_NAME = 'mangoWeighingRecords';
 const LOT_CODE_PATTERN = /^[A-Z0-9][A-Z0-9-]{2,79}$/;
-const createIncomingLot = httpsCallable(getFunctions(undefined, 'asia-southeast1'), 'createIncomingLot', {
-  timeout: CREATE_TIMEOUT_MS
-});
-
 const elements = {
   save: document.getElementById('saveBtn'),
-  product: document.getElementById('traceabilityProduct'),
-  origin: document.getElementById('traceabilityOrigin'),
-  lotCode: document.getElementById('traceabilityLotCode'),
-  lotId: document.getElementById('traceabilityLotId'),
-  linkedAt: document.getElementById('traceabilityLinkedAt'),
-  status: document.getElementById('traceabilitySyncStatus')
+  create: document.getElementById('createPhieuBtn'),
+  lotCode: document.getElementById('lotCode')
 };
 
 let submitting = false;
 
-function setStatus(message, type = 'info') {
-  elements.status.textContent = message;
-  elements.status.className = `mt-3 text-sm ${
-    type === 'success' ? 'text-emerald-700' : type === 'error' ? 'text-red-700' : 'text-slate-600'
-  }`;
-}
-
 function readSavedWeighing() {
   const raw = localStorage.getItem(STORAGE_KEY);
   if (!raw) throw new Error('Chưa có phiếu cân đã lưu.');
-  return JSON.parse(raw);
-}
-
-function getTotalKg(rows) {
-  if (!Array.isArray(rows) || rows.length === 0) return 0;
-  return rows.reduce((total, row) => {
-    if (!Array.isArray(row.weights)) throw new Error('Dữ liệu khối lượng trong phiếu cân không hợp lệ.');
-    return total + row.weights.reduce((rowTotal, weight) => {
-      const value = Number(weight);
-      if (!Number.isFinite(value) || value < 0) {
-        throw new Error('Dữ liệu khối lượng trong phiếu cân không hợp lệ.');
-      }
-      return rowTotal + value;
-    }, 0);
-  }, 0);
-}
-
-function createLotCode(receivedDate) {
-  const datePart = receivedDate.replace(/-/g, '');
-  const uniquePart = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.toUpperCase();
-  return `XM-${datePart}-${uniquePart}`;
+  const payload = JSON.parse(raw);
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new Error('Dữ liệu phiếu cân không hợp lệ.');
+  }
+  return payload;
 }
 
 function todayValue() {
@@ -61,145 +31,117 @@ function todayValue() {
   return `${now.getFullYear()}-${month}-${day}`;
 }
 
-function persistWeighing(payload) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-}
-
-async function syncSavedWeighing() {
-  const user = getCurrentUser() || await waitForAuth();
-  if (!user) {
-    setStatus('Đăng nhập để tạo lô đầu vào trong Truy xuất xoài đông lạnh.', 'error');
-    return;
-  }
-  try {
-    await requirePageAccess(user, 'traceability');
-  } catch (error) {
-    console.error('Traceability access check failed:', error);
-    setStatus(error?.message || 'Tài khoản không có quyền Truy xuất xoài đông lạnh.', 'error');
-    return;
-  }
-
-  let payload;
-  try {
-    payload = readSavedWeighing();
-  } catch (error) {
-    console.error('Could not read saved mango weighing:', error);
-    setStatus(error.message || 'Không đọc được phiếu cân đã lưu.', 'error');
-    return;
-  }
-
-  if (payload.traceabilityLotId) {
-    setStatus(`Phiếu này đã liên kết với lô ${payload.traceabilityLotCode}. Không tạo lô trùng.`, 'success');
-    return;
-  }
-
-  const receivedDate = String(payload.dateTime || '').slice(0, 10);
+function buildWeighingRecord(payload, lotCode) {
+  const dateTime = String(payload.dateTime || '');
   const vehiclePlate = String(payload.plateNumber || '').trim().toUpperCase();
-  const productType = elements.product.value.trim();
-  const origin = elements.origin.value.trim();
-  let initialKg;
-  try {
-    initialKg = getTotalKg(payload.rows);
-  } catch (error) {
-    setStatus(error.message, 'error');
-    return;
-  }
-
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(receivedDate)) {
-    setStatus('Ngày cân không hợp lệ. Kiểm tra ngày trên phiếu cân.', 'error');
-    return;
+  const receivedDate = dateTime.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(dateTime)) {
+    throw new Error('Ngày cân không hợp lệ. Kiểm tra ngày trên phiếu cân.');
   }
   if (receivedDate > todayValue()) {
-    setStatus('Ngày cân không được ở tương lai.', 'error');
-    return;
+    throw new Error('Ngày cân không được ở tương lai.');
   }
-  if (!vehiclePlate) {
-    setStatus('Nhập biển số xe trên phiếu cân trước khi tạo lô.', 'error');
-    return;
-  }
-  if (!productType || !origin) {
-    setStatus('Nhập loại xoài và vùng / cửa khẩu nhập hàng trước khi tạo lô.', 'error');
-    return;
-  }
-  if (initialKg <= 0) {
-    setStatus('Tổng khối lượng đã cân phải lớn hơn 0.', 'error');
-    return;
+  if (!vehiclePlate) throw new Error('Nhập biển số xe trên phiếu cân trước khi lưu.');
+  if (!Array.isArray(payload.rows) || payload.rows.length === 0) {
+    throw new Error('Phiếu cân chưa có dữ liệu khối lượng.');
   }
 
-  const lotCode = payload.traceabilityLotCode || createLotCode(receivedDate);
-  if (!LOT_CODE_PATTERN.test(lotCode)) {
-    setStatus('Mã lô truy xuất không hợp lệ.', 'error');
-    return;
-  }
-
-  payload.traceabilityLotCode = lotCode;
-  elements.lotCode.value = lotCode;
-  try {
-    persistWeighing(payload);
-  } catch (error) {
-    console.error('Could not save generated traceability lot code:', error);
-    setStatus('Không lưu được mã lô truy xuất trên thiết bị. Kiểm tra dung lượng trình duyệt rồi thử lại.', 'error');
-    return;
-  }
-
-  setStatus(`Đang tạo lô ${lotCode} với tổng cân ${initialKg.toLocaleString('vi-VN')} kg...`);
-  try {
-    const result = await createIncomingLot({
-      lotCode,
-      receivedDate,
-      vehiclePlate,
-      productType,
-      origin,
-      initialKg,
-      note: 'Tạo từ phiếu Cân xoài xuống xe',
-      stageId: 'SORT_1'
+  const rows = payload.rows.map((row) => {
+    if (!row || !Array.isArray(row.weights)) throw new Error('Dữ liệu khối lượng trong phiếu cân không hợp lệ.');
+    const weights = row.weights.map((weight) => {
+      const value = Number(weight);
+      if (!Number.isFinite(value) || value < 0) {
+        throw new Error('Dữ liệu khối lượng trong phiếu cân không hợp lệ.');
+      }
+      return value;
     });
-    const lotId = result.data?.lotId;
-    if (!lotId) throw new Error('Máy chủ không trả về mã lô truy xuất.');
-
-    payload.traceabilityLotId = lotId;
-    payload.traceabilityLinkedAt = new Date().toISOString();
-    elements.lotId.value = lotId;
-    elements.linkedAt.value = payload.traceabilityLinkedAt;
-    persistWeighing(payload);
-    setStatus(`Đã tạo lô ${result.data.lotCode || lotCode} (${initialKg.toLocaleString('vi-VN')} kg) và đưa vào Phân loại xuống xe.`, 'success');
-  } catch (error) {
-    console.error('Could not create traceability lot from saved weighing:', error);
-    const message = String(error?.message || '');
-    setStatus(message || 'Không tạo được lô truy xuất. Số cân vẫn đã lưu trên trang này; thử lại sau khi kiểm tra kết nối.', 'error');
+    return {
+      ma: String(row.ma || '').trim().toUpperCase(),
+      kho: String(row.kho || '').trim(),
+      weights
+    };
+  });
+  const totalTruckWeight = Number(rows.reduce(
+    (total, row) => total + row.weights.reduce((subtotal, weight) => subtotal + weight, 0),
+    0
+  ).toFixed(2));
+  if (!Number.isFinite(totalTruckWeight) || totalTruckWeight <= 0) {
+    throw new Error('Tổng khối lượng đã cân phải lớn hơn 0.');
   }
+
+  const ttchValue = String(payload.ttchSlip ?? '').trim();
+  const ttchSlip = ttchValue ? Number(ttchValue) : null;
+  if (ttchSlip !== null && (!Number.isFinite(ttchSlip) || ttchSlip < 0)) {
+    throw new Error('Giá trị Phiếu TTCH không hợp lệ.');
+  }
+
+  const weightCols = Number(payload.weightCols);
+  const slip = {
+    lotCode,
+    dateTime,
+    plateNumber: vehiclePlate,
+    ttchSlip,
+    lots: Array.isArray(payload.lots)
+      ? payload.lots.map((lot) => ({
+        short: String(lot?.short || '').trim().toUpperCase(),
+        detail: String(lot?.detail || '').trim().toUpperCase()
+      }))
+      : [],
+    weightCols: Number.isInteger(weightCols) && weightCols >= 5 && weightCols <= 11 ? weightCols : 11,
+    rows
+  };
+
+  return { dateTime, vehiclePlate, totalTruckWeight, slip };
 }
 
-async function initialise() {
-  try {
-    const user = getCurrentUser() || await waitForAuth();
-    if (!user) {
-      setStatus('Cần đăng nhập và có quyền Truy xuất xoài đông lạnh để tạo lô.', 'error');
-      return;
-    }
-    await requirePageAccess(user, 'traceability');
-    if (elements.lotId.value) {
-      setStatus(`Phiếu này đã liên kết với lô ${elements.lotCode.value}.`, 'success');
-    } else {
-      setStatus('Sẵn sàng tạo lô đầu vào khi lưu phiếu cân.');
-    }
-  } catch (error) {
-    console.error('Could not initialise mango traceability link:', error);
-    setStatus(error?.message || 'Không thể xác nhận quyền Truy xuất xoài đông lạnh.', 'error');
-  }
-}
-
-document.addEventListener('weighing-saved', () => {
-  if (submitting) return;
+async function saveWeighingRecord({ allowExisting = false } = {}) {
+  if (submitting) return null;
   submitting = true;
   elements.save.disabled = true;
-  syncSavedWeighing().catch((error) => {
-    console.error('Mango weighing sync failed:', error);
-    setStatus('Có lỗi khi gửi số cân sang Truy xuất xoài đông lạnh. Kiểm tra kết nối rồi thử lại.', 'error');
-  }).finally(() => {
+
+  try {
+    const user = getCurrentUser() || await waitForAuth();
+    if (!user) throw new Error('Đăng nhập để lưu phiếu cân và mã lô.');
+
+    const lotCode = String(elements.lotCode.value || '').trim().toUpperCase();
+    if (!LOT_CODE_PATTERN.test(lotCode)) {
+      elements.lotCode.focus();
+      throw new Error('Mã lô chỉ gồm chữ in hoa, số và dấu gạch ngang; dài 3–80 ký tự.');
+    }
+
+    const payload = readSavedWeighing();
+    const record = buildWeighingRecord(payload, lotCode);
+    const recordRef = doc(db, COLLECTION_NAME, lotCode);
+    const existing = await getDoc(recordRef);
+    if (existing.exists()) {
+      if (allowExisting) return lotCode;
+      throw new Error(`Mã lô ${lotCode} đã được lưu.`);
+    }
+
+    await setDoc(recordRef, record);
+    showToast(`Đã lưu phiếu cân và mã lô ${lotCode}.`, 'success');
+    return lotCode;
+  } catch (error) {
+    console.error('Could not save mango weighing record:', error);
+    showToast(error?.message || 'Không lưu được phiếu cân. Kiểm tra kết nối và quyền truy cập.', 'error');
+    return null;
+  } finally {
     submitting = false;
     elements.save.disabled = false;
+  }
+}
+
+async function createPhieu() {
+  const lotCode = await saveWeighingRecord({ allowExisting: true });
+  if (!lotCode) return;
+  window.location.href = `./traceability.html?lotCode=${encodeURIComponent(lotCode)}`;
+}
+
+elements.create.addEventListener('click', createPhieu);
+
+document.addEventListener('weighing-saved', () => {
+  saveWeighingRecord().catch((error) => {
+    console.error('Mango weighing record save failed:', error);
+    showToast('Có lỗi khi lưu phiếu cân. Vui lòng thử lại.', 'error');
   });
 });
-
-initialise();
