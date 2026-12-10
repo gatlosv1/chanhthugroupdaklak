@@ -43,7 +43,7 @@
     <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
         <link rel="stylesheet" href="css/phieu-can-tay-nguyen-lieu.css" />
   </head>
-  <body class="min-h-screen text-slate-800 antialiased" data-export-name="sau-xuong-xe">
+  <body class="min-h-screen text-slate-800 antialiased" data-storage-key="chanhthu_can_tay_v4" data-export-name="sau-xuong-xe" data-lot-qc-count="8">
     <header class="sticky-header">
       <div class="mx-auto max-w-7xl px-3 py-3 sm:px-4 lg:px-6">
         <div class="flex items-center justify-between gap-3">
@@ -85,10 +85,17 @@
             </div>
 
             <div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-              <label class="block">
-                <span class="mb-1.5 block text-sm font-medium text-slate-700">Ngày tháng</span>
-                <input id="dateTimeInput" type="datetime-local" class="text-input" />
-              </label>
+              <div class="space-y-4">
+                <label class="block">
+                  <span class="mb-1.5 block text-sm font-medium text-slate-700">Ngày tháng</span>
+                  <input id="dateTimeInput" type="datetime-local" class="text-input" />
+                </label>
+                <label class="block">
+                  <span class="mb-1.5 block text-sm font-medium text-slate-700">Mã lô <span class="text-red-500">*</span></span>
+                  <input id="lotCode" type="text" class="text-input uppercase" maxlength="80" autocomplete="off" placeholder="SR-20261210-001" required />
+                  <span class="mt-1 block text-xs text-slate-500">Mã này dùng để tìm và chọn tại Đầu vào sầu riêng.</span>
+                </label>
+              </div>
               <label class="block">
                 <span class="mb-1.5 block text-sm font-medium text-slate-700">Biển số xe <span class="text-red-500">*</span></span>
                 <input id="plateNumber" type="text" class="text-input" placeholder="Ví dụ: 51M-783.59" required />
@@ -169,7 +176,8 @@
                 <h2 class="mt-1 text-lg font-bold text-slate-900">Danh sách đã nhập</h2>
               </div>
               <div class="flex flex-wrap gap-2 hide-on-print sm:justify-end">
-                <button id="saveBtn" type="button" class="rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white shadow-sm shadow-emerald-200 hover:bg-emerald-700">Lưu phiếu</button>
+                <button id="saveBtn" type="button" class="rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white shadow-sm shadow-emerald-200 hover:bg-emerald-700">Lưu phiếu cân &amp; mã lô</button>
+                <button id="createPhieuBtn" type="button" class="rounded-xl bg-sky-600 px-3 py-2 text-xs font-semibold text-white shadow-sm shadow-sky-200 hover:bg-sky-700">Tạo phiếu →</button>
                 <button id="printBtn" type="button" class="rounded-xl bg-slate-800 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-900">In phiếu</button>
                 <button id="excelBtn" type="button" class="rounded-xl bg-amber-500 px-3 py-2 text-xs font-semibold text-white shadow-sm shadow-amber-200 hover:bg-amber-600">Xuất Excel</button>
                 <button id="resetBtn" type="button" class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Làm mới</button>
@@ -208,5 +216,6 @@
     <datalist id="materialCodeList"></datalist>
 
         <script src="js/phieu-can-tay-nguyen-lieu.js"></script>
+        <script type="module" src="js/sauXuongXe.js"></script>
   </body>
 </html>

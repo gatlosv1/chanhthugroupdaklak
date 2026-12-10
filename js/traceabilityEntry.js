@@ -26,6 +26,14 @@ const CREATE_TIMEOUT_MS = 30000;
 const TOAST_MS = { success: 4000, info: 4000, error: 8000 };
 // Khớp với quy tắc kiểm tra ở Cloud Function createIncomingLot.
 const LOT_CODE_PATTERN = /^[A-Z0-9][A-Z0-9-]{2,79}$/;
+// Trang nhập hàng có thể dùng chung script này cho nhiều loại sản phẩm (xoài, sầu riêng...);
+// nguồn phiếu cân và bộ lọc "Loại hàng" được cấu hình qua data-* trên <body>.
+const WEIGHING_COLLECTION = document.body.dataset.weighingCollection || 'mangoWeighingRecords';
+const WEIGHING_SOURCE_LABEL = document.body.dataset.weighingSourceLabel || 'Cân xoài xuống xe';
+const PRODUCT_KEYWORDS = (document.body.dataset.productKeywords || '')
+  .split(',')
+  .map((keyword) => normalizeText(keyword.trim()))
+  .filter(Boolean);
 
 const createIncomingLot = httpsCallable(getFunctions(undefined, FUNCTIONS_REGION), 'createIncomingLot', {
   timeout: CREATE_TIMEOUT_MS
@@ -210,6 +218,13 @@ function normalizeText(value) {
     .toLowerCase();
 }
 
+/** Khi có cấu hình data-product-keywords: chỉ giữ lô có "Loại hàng" khớp từ khoá (không dấu). */
+function matchesProductFilter(lot) {
+  if (!PRODUCT_KEYWORDS.length) return true;
+  const productType = normalizeText(lot.intake?.productType || '');
+  return PRODUCT_KEYWORDS.some((keyword) => productType.includes(keyword));
+}
+
 function setHidden(element, hidden) {
   element.classList.toggle('is-hidden', hidden);
 }
@@ -351,7 +366,7 @@ function renderWeighingRecordOptions() {
   elements.weighingRecordOptions.replaceChildren(fragment);
   elements.weighingRecordHint.textContent = state.weighingRecords.length
     ? 'Chọn mã lô để tự điền ngày, biển số, tổng cân và Phiếu TTCH.'
-    : 'Chưa có mã lô nào được lưu từ phiếu Cân xoài xuống xe.';
+    : `Chưa có mã lô nào được lưu từ phiếu ${WEIGHING_SOURCE_LABEL}.`;
 }
 
 function applyWeighingRecord(code) {
@@ -754,7 +769,9 @@ function startListening() {
       // Dữ liệu từ cache khi máy offline nghĩa là chưa đồng bộ được với máy chủ.
       if (snapshot.metadata.fromCache && !navigator.onLine) setConnection('Đang ngoại tuyến', true);
       else setConnection('Đã kết nối');
-      state.lots = snapshot.docs.map((document) => ({ id: document.id, ...document.data() }));
+      state.lots = snapshot.docs
+        .map((document) => ({ id: document.id, ...document.data() }))
+        .filter(matchesProductFilter);
       renderList();
       setRefreshing(false);
     },
@@ -772,7 +789,7 @@ let pendingWeighingLotCode = new URLSearchParams(window.location.search).get('lo
 
 function startListeningWeighingRecords() {
   if (state.stopWeighingRecordsListening) state.stopWeighingRecordsListening();
-  const recordsQuery = query(collection(db, 'mangoWeighingRecords'), orderBy('dateTime', 'desc'));
+  const recordsQuery = query(collection(db, WEIGHING_COLLECTION), orderBy('dateTime', 'desc'));
   state.stopWeighingRecordsListening = onSnapshot(
     recordsQuery,
     (snapshot) => {
@@ -789,7 +806,7 @@ function startListeningWeighingRecords() {
       }
     },
     (error) => {
-      console.error('Mango weighing records listener failed:', error);
+      console.error('Weighing records listener failed:', error);
       elements.weighingRecordHint.textContent = 'Không tải được danh sách mã lô phiếu cân.';
       showToast(describeError(error, 'Không tải được danh sách mã lô phiếu cân.'), 'error');
     }
