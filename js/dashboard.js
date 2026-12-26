@@ -37,9 +37,9 @@ const pagePermissionLabels = {
   report: 'Báo cáo',
   label: 'In nhãn',
   labelTrang: 'In tem nhãn trắng',
-  phieuCanTay: 'Sầu xuống xe / Cân xoài xuống xe',
+  phieuCanTay: 'Sầu xuống xe / Cân xoài xuống xe / Cân thanh long xuống xe',
   congTachMui: 'Năng xuất tách múi',
-  traceability: 'Truy xuất xoài đông lạnh'
+  traceability: 'Truy xuất xoài / sầu riêng / thanh long đông lạnh'
 };
 const ALL_PAGE_PERMISSIONS = ['production', 'nhapLieuSanXuat', 'report', 'label', 'labelTrang', 'phieuCanTay', 'congTachMui', 'traceability'];
 const ALL_FEATURE_PERMISSIONS = ['view', 'add', 'edit', 'delete', 'export', 'import', 'manageUsers', 'manageSettings', 'viewAllHistory', 'maintenance'];

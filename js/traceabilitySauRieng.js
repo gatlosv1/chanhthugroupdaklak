@@ -26,14 +26,10 @@ const CREATE_TIMEOUT_MS = 30000;
 const TOAST_MS = { success: 4000, info: 4000, error: 8000 };
 // Khớp với quy tắc kiểm tra ở Cloud Function createIncomingLot.
 const LOT_CODE_PATTERN = /^[A-Z0-9][A-Z0-9-]{2,79}$/;
-// Trang nhập hàng có thể dùng chung script này cho nhiều loại sản phẩm (xoài, sầu riêng...);
-// nguồn phiếu cân và bộ lọc "Loại hàng" được cấu hình qua data-* trên <body>.
-const WEIGHING_COLLECTION = document.body.dataset.weighingCollection || 'mangoWeighingRecords';
-const WEIGHING_SOURCE_LABEL = document.body.dataset.weighingSourceLabel || 'Cân xoài xuống xe';
-const PRODUCT_KEYWORDS = (document.body.dataset.productKeywords || '')
-  .split(',')
-  .map((keyword) => normalizeText(keyword.trim()))
-  .filter(Boolean);
+// Trang Đầu vào sầu riêng: script riêng, lưu/tra cứu phiếu cân ở collection riêng cho sầu riêng.
+const WEIGHING_COLLECTION = 'durianWeighingRecords';
+const WEIGHING_SOURCE_LABEL = 'Sầu xuống xe';
+const PRODUCT_KEYWORDS = ['sau rieng', 'durian'].map(normalizeText);
 
 const createIncomingLot = httpsCallable(getFunctions(undefined, FUNCTIONS_REGION), 'createIncomingLot', {
   timeout: CREATE_TIMEOUT_MS
